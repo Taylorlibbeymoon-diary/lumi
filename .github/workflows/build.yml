@@ -9,7 +9,8 @@ on:
 jobs:
   engine-tests:
     name: Plan engine tests
-    runs-on: macos-15
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
     steps:
       - uses: actions/checkout@v4
       - name: Run LumiCore tests
@@ -18,7 +19,9 @@ jobs:
 
   ios-build:
     name: Build iOS app
-    runs-on: macos-15
+    # Intel macOS runner: Apple-silicon runners are often capacity-constrained.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Show Xcode
