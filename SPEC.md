@@ -161,71 +161,67 @@ No scores, grades or rankings. Patterns are framed as observations, never instru
 
 **Monthly moments.** A short, warm recap: favorite movement, most outdoor time, a strength highlight, and the pattern of the month. No totals to beat.
 
-## Tech stack, Apple Health and data model
+## Tech stack and data model
 
-Lumi is a native SwiftUI app with no server. Everything is stored on the device with SwiftData and synced only through her own iCloud if she turns it on.
+> **Platform change (Nov 30, 2026):** Lumi is built as a web app (like Moon Diary), not a native iPhone app, so it can be built and installed without a Mac. It's plain HTML, CSS and JavaScript hosted on GitHub Pages and added to the home screen from Safari. This replaces the original SwiftUI plan. The trade-offs are listed below.
 
 | Area | Choice |
 | --- | --- |
-| Language / UI | Swift, SwiftUI, iOS 18 or later |
-| Storage | SwiftData (optional CloudKit sync to her iCloud) |
-| Health | HealthKit |
-| Voice cues | AVSpeechSynthesizer, audio session set to mix with and lower her music, background audio enabled |
-| Calendar | EventKit, for adding Bikram classes |
-| Reminders | UserNotifications (evening yoga, walk breaks, Sunday planning) |
-| Background | HealthKit background delivery for steps, BGAppRefreshTask |
-| Charts | Swift Charts |
-| Tests | Unit tests for the plan engine and progression rules |
+| App | Plain HTML, CSS and JavaScript modules. No build step, no frameworks |
+| Hosting | GitHub Pages, added to the iPhone home screen from Safari |
+| Offline | Service worker caches the app's files |
+| Storage | localStorage on the phone only. Keepsake files (JSON) for backups, ideally saved to iCloud Drive |
+| Plan engine | `js/engine/`, pure functions with no storage or screen code |
+| Tests | `node --test` runs the plan engine and progression tests |
 
-**Apple Health permissions**
+**What the web version can't do on iPhone (accepted trade-offs)**
 
-- **Read:** sleep analysis, step count, menstrual flow and cycle data, workouts, resting heart rate (optional, for later readiness tuning)
-- **Write:** workouts she completes (strength training, yoga, swimming, walking, cycling, elliptical, and hot yoga as yoga), so they show up in the Health and Fitness apps
-- If she declines any permission, the app still works: it just asks in the check-in instead.
+- **No Apple Health.** Sleep hours are an optional tap in the check-in; cycle day comes from the period start she logs in Settings. Workouts aren't written to Health.
+- **Voice cues stop when the screen locks.** The workout player (phase 4) keeps the screen awake instead and uses the browser's speech voice.
+- **No reliable scheduled reminders.** Walk-break nudges and the evening yoga reminder can't fire in the background without a server. Lumi shows them gently when the app is open instead.
+- **Calendar:** Bikram classes are added with one tap each (a calendar file), not automatically.
+- **Data safety:** removing the home-screen icon or clearing Safari website data deletes everything, so keepsakes matter.
 
-**Walk-break nudges, technical note.** A local notification can't check steps at the moment it fires. Use HealthKit background delivery on step count to decide when to nudge. As a fallback, schedule gentle nudges at fixed times during work hours and cancel the rest of the day's nudges whenever the app sees she has been walking.
+**Core data model** (saved as one JSON object, see `js/store.js`)
 
-**Core data model**
+- **profile:** name, work hours and days, yoga reminder time, protected joints, moves marked fine, places, dumbbell sizes, cycle sync on/off, cycle length, last period start, voice on/off
+- **checkIns** (by day): energy, mood, sleep feel, optional sleep hours, body tags, time available, note, cycle day
+- **plans** (by day): the full engine result (level, main session, alternatives, walk-break target, yoga styles, reason) and her response (pending / accepted / swapped / gentler / not today)
+- **sessions:** day, type, level, minutes, feel after, place, note, strength template, from plan or logged
+- **setLogs:** day, exercise, weight (lb), reps, feel (easy / just right / hard)
+- **videos:** YouTube URL, title, minutes, style tags, favorite, times used, last used
+- **bikram:** day, time (9:00 or 11:30), status (planned / went / skipped)
+- **favorites:** exercise ids
 
-- **Profile:** name, work hours, reminder times, protected joints, equipment list, cycle sync on/off, voice settings
-- **CheckIn:** date, energy, mood, sleep feel, body tags, time available, note, plus Health snapshot (sleep hours, steps, cycle day/phase)
-- **DayPlan:** date, level, main movement, walk-break target, yoga suggestion, reason text, her response (accepted / swapped / gentler / not today)
-- **Session:** type, start, duration, place, feel after, linked plan, written to HealthKit (yes/no)
-- **Exercise:** name, equipment, muscle group, joint load (low back / knees / shoulders 0–2), cues, gentler swap
-- **SetLog:** session, exercise, weight (lb), reps, feel (easy / just right / hard)
-- **YogaVideo:** YouTube URL, title, minutes, style tags, favorite, times used
-- **BikramClass:** date, time (9:00 or 11:30), status (planned / went / skipped, shown kindly), calendar event ID
-- **PreferenceScore:** workout type, situation key, score
-
-**Accounts and cost.** Building needs a Mac with Xcode (free). To run Lumi on her own iPhone long term with HealthKit, join the Apple Developer Program ($99/year). With a free account, apps stop working after 7 days and must be reinstalled from Xcode.
+**Cost:** free. No Apple Developer account or Mac needed.
 
 ## Build order for Claude Code
 
 Build in 10 small phases, testing on your iPhone after each one.
 
 - **Phase 0: project rules.** CLAUDE.md summarizing principles, stack and data model; SPEC.md is the source of truth.
-- **Phase 1: foundations.** SwiftData models, bright theme, 4-tab shell, seeded profile and ~40-move exercise library with joint-load tags, cues and gentler swaps.
+- **Phase 1: foundations.** Storage, bright theme, 4-tab shell, seeded profile and ~40-move exercise library with joint-load tags, cues and gentler swaps.
 - **Phase 2: check-in.** Big tap tiles, ~10 seconds, optional note. Shown on launch if there's no check-in today.
-- **Phase 3: plan engine and Today.** Pure Swift module with unit tests for every rule (levels, cycle nudge, no two hard days in a row, joint filtering, progression). Today screen with Start, Swap, Gentler, Not today and the one-line why.
-- **Phase 4: workout player.** List + step-by-step mode, timers, rest countdowns, voice cues that duck music and work with the screen locked, set logger. "Log something I did".
-- **Phase 5: Apple Health.** Read/write permissions, prefill check-in, write sessions as workouts. Works with permissions declined.
-- **Phase 6: evening yoga.** YouTube library, evening suggestion, open in YouTube app, reminder.
-- **Phase 7: Bikram planner.** Sunday suggestion of 2–3 classes, one-tap accept, EventKit, feeds the plan engine.
-- **Phase 8: walk breaks.** HealthKit background delivery, fallback schedule, 4/day cap, "pause today".
+- **Phase 3: plan engine and Today.** Pure JavaScript module with unit tests for every rule (levels, cycle nudge, no two hard days in a row, joint filtering, progression). Today screen with Start, Swap, Gentler, Not today and the one-line why.
+- **Phase 4: workout player.** List + step-by-step mode, timers, rest countdowns, voice cues (screen kept awake), set logger. "Log something I did".
+- **Phase 5: (was Apple Health; not possible on the web).** Instead: period logging and sleep-hours polish in the check-in.
+- **Phase 6: evening yoga.** YouTube library, evening suggestion, open in YouTube app.
+- **Phase 7: Bikram planner.** Sunday suggestion of 2–3 classes, one-tap accept, calendar file per class, feeds the plan engine.
+- **Phase 8: walk breaks.** Gentle in-app walk-break prompts during work hours, 4/day cap, "pause today".
 - **Phase 9: learning and insights.** Preference scores, feel patterns (≥6 occurrences), strength charts, monthly moments.
-- **Phase 10: polish and install.** App icon, copy review, light/dark, Dynamic Type, install walkthrough.
+- **Phase 10: polish.** Copy review, light/dark, text size, accessibility.
 
 ## Done checklist
 
 - [ ] Check-in takes 10 seconds or less
 - [ ] Today always offers something doable, even on the lowest-energy day
 - [ ] No screen shows streaks, missed days, weight or calories
-- [ ] Voice cues work with the screen locked and music playing
+- [ ] Voice cues work during a workout with music playing (screen awake)
 - [ ] Exercises respect low back, knees and shoulders/neck, with a gentler swap on every move
-- [ ] Bikram classes can be planned on Sunday and appear in Apple Calendar
-- [ ] Evening yoga reminder arrives and opens a saved video
-- [ ] Walk nudges stop as soon as you move and never exceed 4 a day
-- [ ] Completed sessions appear in Apple Health
-- [ ] The app works fully with Health permissions turned off
+- [ ] Bikram classes can be planned on Sunday and added to Apple Calendar
+- [ ] Evening yoga suggestion opens a saved video
+- [ ] Walk prompts never exceed 4 a day and can be paused
+- [ ] The app works fully offline
+- [ ] A keepsake can be saved and restored
 
 **Ideas for later:** Apple Watch app with a one-tap check-in and heart rate during workouts; studio yoga class schedule; outdoor walk routes and sunrise/sunset reminders; swim lap counting from the Watch; on-device AI (Apple's Foundation Models) to read her free-text notes and write warmer plan messages; a home-screen widget showing today's plan.
