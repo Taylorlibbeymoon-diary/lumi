@@ -5,8 +5,9 @@
   "Done" works on any day.
 */
 
-import { MOODS, SLEEP, BODY_TAGS, TIMES, timeLabel } from "../engine/vocab.js";
-import { checkInFor, saveCheckIn, makeTodaysPlan } from "../planner.js";
+import { MOODS, SLEEP, BODY_TAGS, TIMES, timeLabel, cyclePhase, PHASE_LABELS } from "../engine/vocab.js";
+import { checkInFor, saveCheckIn, makeTodaysPlan, cycleDayOn, today } from "../planner.js";
+import { db } from "../store.js";
 import { esc } from "../ui.js";
 
 let draft = null;
@@ -14,7 +15,7 @@ let draft = null;
 function freshDraft() {
   const existing = checkInFor();
   return existing && !existing.skipped
-    ? { ...existing, body: [...existing.body] }
+    ? { ...existing, body: [...existing.body], periodStarted: db().profile.lastPeriodStart === today() }
     : { energy: 3, mood: null, sleep: "okay", body: [], minutes: 45, note: "", sleepHours: null };
 }
 
@@ -74,6 +75,8 @@ export function renderCheckIn() {
       </div>
     </section>
 
+    ${cycleRow(d)}
+
     <section class="q">
       <h2>Time today</h2>
       <div class="grid grid-4">
@@ -87,6 +90,19 @@ export function renderCheckIn() {
 
     <button type="button" class="primary" data-action="checkin-done">Done</button>
   </div>`;
+}
+
+/** Shown when cycle-aware suggestions are on (Settings). */
+function cycleRow(d) {
+  const p = db().profile;
+  if (!p.cycleSync) return "";
+  const day = d.periodStarted ? 1 : cycleDayOn(today());
+  const phase = day ? PHASE_LABELS[cyclePhase(day, p.cycleLength)] : null;
+  return `
+    <section class="q">
+      ${tile("ci-period", "1", !!d.periodStarted, `<span>🌸 My period started today</span>`, "coral")}
+      <p class="muted small center">${day ? `Cycle day ${day} · ${phase}` : "Tap on the first day of your period and Lumi will gently follow along."}</p>
+    </section>`;
 }
 
 function greeting() {
@@ -113,6 +129,7 @@ export function checkInAction(action, value) {
       draft.body = draft.body.includes(value) ? draft.body.filter((b) => b !== value) : [...draft.body, value];
       break;
     case "ci-time": draft.minutes = Number(value); break;
+    case "ci-period": draft.periodStarted = !draft.periodStarted; break;
     case "ci-hours-show": draft.sleepHours = 7; break;
     case "ci-hours": draft.sleepHours = Math.min(12, Math.max(3, draft.sleepHours + Number(value))); break;
     case "checkin-done":

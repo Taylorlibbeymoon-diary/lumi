@@ -142,7 +142,10 @@ export function cardio(level) {
   if (level === STRONG) return {
     type: "cardio", level, title: "Interval cardio", minutes: [30, 30], note: MACHINE_NOTE, blocks: [
       { title: "Warm-up", items: [item("Easy pace", "5 min", { seconds: 300 })] },
-      { title: "Intervals", items: [item("1 min hard / 2 min easy", "6 rounds", { sets: 6, seconds: 180, cue: "Hard means breathy, not all-out." })] },
+      { title: "Intervals", items: [item("1 min hard / 2 min easy", "6 rounds", {
+        sets: 6, seconds: 180, cue: "Hard means breathy, not all-out.",
+        intervals: [{ label: "Hard", seconds: 60 }, { label: "Easy", seconds: 120 }],
+      })] },
       { title: "Cool-down", items: [item("Easy pace", "7 min", { seconds: 420 })] },
     ] };
   if (level === STEADY) return {

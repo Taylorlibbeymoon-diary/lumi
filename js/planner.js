@@ -11,6 +11,8 @@ import { makeContext } from "./engine/context.js";
 import { makePlan, swapPlan, gentlerPlan } from "./engine/plan.js";
 import { shortWalk } from "./engine/sessions.js";
 import { GENTLE } from "./engine/vocab.js";
+import { shouldPrompt } from "./engine/walks.js";
+import { preferenceScores } from "./engine/insights.js";
 
 export const today = () => dayKey();
 
@@ -29,6 +31,13 @@ export const bikramOn = (day = today()) => db().bikram.find((b) => b.date === da
 
 export function saveCheckIn(fields, day = today()) {
   update((d) => {
+    // "My period started today": remember the one before, so un-tapping can undo it.
+    if (fields.periodStarted && d.profile.lastPeriodStart !== day) {
+      d.profile.previousPeriodStart = d.profile.lastPeriodStart;
+      d.profile.lastPeriodStart = day;
+    } else if (fields.periodStarted === false && d.profile.lastPeriodStart === day) {
+      d.profile.lastPeriodStart = d.profile.previousPeriodStart ?? null;
+    }
     d.checkIns[day] = {
       energy: 3, mood: null, sleep: "okay", body: [], minutes: 45, note: "",
       sleepHours: null, skipped: false,
@@ -56,7 +65,8 @@ function contextFor(day, excluded = []) {
     cycleSyncEnabled: p.cycleSync,
     protectedJoints: p.protectedJoints,
     movesMarkedFine: p.movesMarkedFine,
-    preferences: {}, // learned preferences arrive in phase 9
+    preferences: {},
+    preferencesByLevel: preferenceScores(d.plans, d.sessions), // learned; only breaks ties
     excludedTypes: excluded,
   });
 }
@@ -110,12 +120,152 @@ export function undoNotToday(day = today()) {
   update((d) => { d.plans[day].response = "pending"; });
 }
 
-export function logSession({ type, level, minutes, feel = null, place = "", note = "", template = null, fromPlan = false }, day = today()) {
+export function logSession({ type, level, minutes, feel = null, place = "", note = "", template = null, fromPlan = false, sets = [] }, day = today()) {
+  const id = newId();
   update((d) => {
-    d.sessions.push({ id: newId(), date: day, type, level, minutes, feel, place, note, template, fromPlan, at: new Date().toISOString() });
+    d.sessions.push({ id, date: day, type, level, minutes, feel, place, note, template, fromPlan, at: new Date().toISOString() });
+    for (const s of sets) d.setLogs.push({ id: newId(), sessionId: id, date: day, ...s });
     if (fromPlan && d.plans[day]) d.plans[day].response = "accepted";
+    // A Bikram session means today's planned class happened.
+    if (type === "bikram") {
+      const cls = d.bikram.find((b) => b.date === day && b.status === "planned");
+      if (cls) cls.status = "went";
+    }
   });
+  return id;
+}
+
+export const sessionById = (id) => db().sessions.find((s) => s.id === id) ?? null;
+
+export function updateSession(id, fields) {
+  update((d) => {
+    const s = d.sessions.find((x) => x.id === id);
+    if (s) Object.assign(s, fields);
+  });
+}
+
+/** Removes a logged session (and its sets). If it was today's plan, the plan is open again. */
+export function deleteSession(id) {
+  update((d) => {
+    const s = d.sessions.find((x) => x.id === id);
+    if (!s) return;
+    d.sessions = d.sessions.filter((x) => x.id !== id);
+    d.setLogs = d.setLogs.filter((x) => x.sessionId !== id);
+    const plan = d.plans[s.date];
+    if (s.fromPlan && plan && !d.sessions.some((x) => x.date === s.date && x.fromPlan)) plan.response = "pending";
+  });
+}
+
+// ── Bikram classes ───────────────────────────────────────────────
+
+export const upcomingBikram = (from = today()) =>
+  db().bikram.filter((b) => b.date >= addDays(from, -6)).sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+
+/** Today's plan follows a newly booked (or removed) class, unless she's already moved today. */
+function refreshPlanFor(day) {
+  if (day !== today() || !checkInFor(day)) return;
+  const plan = planFor(day);
+  const movedToday = db().sessions.some((s) => s.date === day && s.fromPlan);
+  if (!movedToday && (!plan || plan.response !== "notToday")) makeTodaysPlan(day);
+}
+
+export function addBikram(day, time) {
+  const id = newId();
+  update((d) => {
+    d.bikram = d.bikram.filter((b) => !(b.date === day && b.time === time));
+    d.bikram.push({ id, date: day, time, status: "planned" });
+  });
+  refreshPlanFor(day);
+  return id;
+}
+
+export function deleteBikram(id) {
+  const cls = db().bikram.find((b) => b.id === id);
+  update((d) => { d.bikram = d.bikram.filter((b) => b.id !== id); });
+  if (cls) refreshPlanFor(cls.date);
+}
+
+/** "went" also logs the class as a workout; "skipped" is shown kindly as "not this time". */
+export function setBikramStatus(id, status) {
+  const cls = db().bikram.find((b) => b.id === id);
+  if (!cls) return;
+  update(() => { cls.status = status; });
+  if (status === "went" && !db().sessions.some((s) => s.date === cls.date && s.type === "bikram")) {
+    logSession({ type: "bikram", level: 2, minutes: 90, fromPlan: cls.date === today() }, cls.date);
+  }
+  if (status === "skipped") refreshPlanFor(cls.date);
+}
+
+// ── Tonight's yoga: Swap and Not today ───────────────────────────
+
+const yogaState = (p) => (p.yoga ??= { shown: [], styleShift: 0, skipped: false });
+
+/** Remembers which video is showing, so Swap can move on to the next one. */
+export function noteYogaShown(videoId, day = today()) {
+  const plan = planFor(day);
+  if (!plan || !videoId) return;
+  const y = plan.yoga ?? {};
+  if ((y.shown ?? []).at(-1) === videoId) return;
+  update((d) => { const s = yogaState(d.plans[day]); s.shown = [...s.shown, videoId]; });
+}
+
+export function yogaSwap(day = today()) {
+  update((d) => {
+    const s = yogaState(d.plans[day]);
+    s.styleShift += 1;
+    s.skipped = false;
+    // Once every video has had a turn, start the round again.
+    if (d.videos.length && s.shown.length >= d.videos.length) s.shown = s.shown.slice(-1);
+  });
+}
+
+export function yogaNotToday(day = today()) {
+  update((d) => { yogaState(d.plans[day]).skipped = true; });
+}
+
+export function yogaUndo(day = today()) {
+  update((d) => { yogaState(d.plans[day]).skipped = false; });
 }
 
 export const setLogsFor = (exerciseId) =>
   db().setLogs.filter((s) => s.exerciseId === exerciseId);
+
+// ── Walk breaks ──────────────────────────────────────────────────
+
+const minutesNow = (date = new Date()) => date.getHours() * 60 + date.getMinutes();
+
+export const walkState = (day = today()) => db().walkBreaks[day] ?? { done: 0, prompts: 0, lastAt: null, paused: false, active: false };
+
+function editWalk(fn, day = today()) {
+  update((d) => {
+    d.walkBreaks[day] ??= { done: 0, prompts: 0, lastAt: null, paused: false, active: false };
+    fn(d.walkBreaks[day]);
+  });
+}
+
+/** True when the "little walk?" card should show. Counts as one prompt the first time it appears. */
+export function walkPromptActive(now = new Date()) {
+  const day = dayKey(now);
+  const state = walkState(day);
+  if (state.active) return !state.paused;
+  const plan = planFor(day);
+  const p = db().profile;
+  const show = shouldPrompt({
+    nowMinutes: minutesNow(now), workStart: p.workStart, workEnd: p.workEnd,
+    isWorkday: p.workdays.includes(weekday(day)), target: plan?.result.walkBreakTarget ?? 0, state,
+  });
+  if (show) editWalk((w) => { w.active = true; w.prompts += 1; }, day);
+  return show;
+}
+
+export function walkDone(now = new Date()) {
+  editWalk((w) => { w.done += 1; w.active = false; w.lastAt = minutesNow(now); }, dayKey(now));
+}
+
+export function walkNotNow(now = new Date()) {
+  editWalk((w) => { w.active = false; w.lastAt = minutesNow(now); }, dayKey(now));
+}
+
+export function walkPauseToggle(day = today()) {
+  editWalk((w) => { w.paused = !w.paused; w.active = false; }, day);
+}

@@ -111,11 +111,13 @@ export function rankMovements(ctx, level) {
   }
 
   const order = ["strength", "cardio", "swim", "walk"];
+  // Learned preferences for this level when there are any, else the general ones.
+  const prefs = ctx.preferencesByLevel?.[level] ?? ctx.preferences;
   return candidates.sort((a, b) => {
     const d = score(b) - score(a);
     if (d !== 0) return d;
     // Ties: learned preferences, then a fixed order so results are stable.
-    const p = (ctx.preferences[b] ?? 0) - (ctx.preferences[a] ?? 0);
+    const p = (prefs[b] ?? 0) - (prefs[a] ?? 0);
     if (p !== 0) return p;
     return order.indexOf(a) - order.indexOf(b);
   });

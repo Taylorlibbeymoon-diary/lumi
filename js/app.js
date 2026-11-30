@@ -9,16 +9,21 @@
   so phones fetch the fresh files.
 */
 
-export const APP_VERSION = "1";
+export const APP_VERSION = "2";
 
 import { db, update, newId, askToPersist, keepsakeJSON, restoreKeepsake } from "./store.js";
-import { checkInFor, planFor, swap, gentler, notToday, undoNotToday, acceptShortAlternative, logSession, today } from "./planner.js";
+import {
+  checkInFor, planFor, swap, gentler, notToday, undoNotToday, acceptShortAlternative, logSession, today,
+  sessionById, updateSession, deleteSession, addBikram, deleteBikram, setBikramStatus,
+  yogaSwap, yogaNotToday, yogaUndo, walkDone, walkNotNow, walkPauseToggle,
+} from "./planner.js";
 import { openSheet, closeSheet, toast, tap } from "./ui.js";
 import { renderCheckIn, checkInAction, resetCheckInDraft } from "./screens/checkin.js";
 import { renderToday, notTodaySheet } from "./screens/today.js";
 import { sessionSheet, feelSheet } from "./screens/session.js";
+import { openPlayer } from "./screens/player.js";
 import { logSheet, readLogForm } from "./screens/log.js";
-import { renderWeek } from "./screens/week.js";
+import { renderWeek, addBikramSheet, bikramAddedSheet, bikramMenuSheet } from "./screens/week.js";
 import { renderInsights } from "./screens/insights.js";
 import { renderLibrary, setLibrarySection, toggleFavoritesOnly, exerciseSheet, addVideoSheet, readVideoForm } from "./screens/library.js";
 import { settingsSheet, readSettingsForm } from "./screens/settings.js";
@@ -26,6 +31,7 @@ import { settingsSheet, readSettingsForm } from "./screens/settings.js";
 const SCREENS = { today: renderToday, week: renderWeek, insights: renderInsights, library: renderLibrary };
 let tab = "today";
 let sheet = null; // which sheet is open, so it can be redrawn after a change
+let playerResult = null; // minutes and logged sets from the player, waiting for "how do you feel"
 
 const $ = (id) => document.getElementById(id);
 
@@ -91,10 +97,22 @@ const ACTIONS = {
   "not-today-rest": () => { notToday(); hide(); render(); },
   "plan-undo-not-today": () => { undoNotToday(); render(); },
 
-  "session-done": () => show("feel", feelSheet()),
+  "session-done": () => { playerResult = null; show("feel", feelSheet()); },
+  "start-player": () => {
+    const s = planFor()?.result.main;
+    if (!s) return;
+    hide();
+    openPlayer(s, (result) => { playerResult = result; show("feel", feelSheet()); });
+  },
   "session-feel": (v) => {
     const s = planFor().result.main;
-    logSession({ type: s.type, level: s.level, minutes: s.minutes[1], feel: v, template: s.template ?? null, fromPlan: true });
+    const r = playerResult;
+    playerResult = null;
+    logSession({
+      type: s.type, level: s.level, feel: v, template: s.template ?? null, fromPlan: true,
+      minutes: r ? r.minutes : s.minutes[1],
+      sets: r ? r.sets : [],
+    });
     hide();
     render();
     toast("Lovely. That counts 🌟");
@@ -130,6 +148,30 @@ const ACTIONS = {
   "place-delete": (i) => { update((d) => { d.profile.places.splice(Number(i), 1); }); render(); },
 
   "keepsake-save": () => saveKeepsake(),
+
+  // Walk breaks
+  "walk-done": () => { walkDone(); render(); toast("Lovely. Fresh air counts 🌞"); },
+  "walk-not-now": () => { walkNotNow(); render(); },
+  "walk-pause": () => { walkPauseToggle(); render(); },
+
+  // Tonight's yoga
+  "yoga-swap": () => { yogaSwap(); render(); },
+  "yoga-not-today": () => { yogaNotToday(); render(); toast("Rest your mat tonight 🌙"); },
+  "yoga-undo": () => { yogaUndo(); render(); },
+
+  // Editing what she logged
+  "edit-session": (id) => { const s = sessionById(id); if (s) show("log", logSheet(s), { tall: true }); },
+  "delete-session": (id) => {
+    if (!confirm("Remove this from your log?")) return;
+    deleteSession(id); hide(); render(); toast("Removed");
+  },
+
+  // Bikram classes
+  "open-add-bikram": () => show("add-bikram", addBikramSheet()),
+  "bikram-menu": (id) => { const c = db().bikram.find((b) => b.id === id); if (c) show("bikram-menu", bikramMenuSheet(c)); },
+  "bikram-went": (id) => { setBikramStatus(id, "went"); hide(); render(); toast("Lovely. That counts 🌟"); },
+  "bikram-skip": (id) => { setBikramStatus(id, "skipped"); hide(); render(); },
+  "bikram-delete": (id) => { deleteBikram(id); hide(); render(); },
 };
 
 function redrawSheet() {
@@ -189,6 +231,8 @@ document.addEventListener("click", (event) => {
     if (result === "close") { hideCheckIn(); render(); } else { showCheckIn(); }
     return;
   }
+  // Links (like Google Calendar) open normally; this just tidies the sheet away afterwards.
+  if (action === "close-sheet-soon") { setTimeout(hide, 300); return; }
   const fn = ACTIONS[action];
   if (fn) { event.preventDefault(); fn(value); }
 });
@@ -202,19 +246,29 @@ document.addEventListener("change", (event) => {
 
 document.addEventListener("submit", (event) => {
   const form = event.target;
+  // getAttribute, because a field named "id" inside a form would hide the form's own id
+  const formId = form.getAttribute("id");
   event.preventDefault();
-  if (form.id === "log-form") {
-    logSession(readLogForm(form));
-    hide(); render(); toast("Added. It all counts 🌟");
-  } else if (form.id === "video-form") {
+  if (formId === "log-form") {
+    const { id, ...fields } = readLogForm(form);
+    if (id) { updateSession(id, fields); toast("Updated"); }
+    else { logSession(fields); toast("Added. It all counts 🌟"); }
+    hide(); render();
+  } else if (formId === "bikram-form") {
+    const f = new FormData(form);
+    const date = String(f.get("date")), time = String(f.get("time"));
+    addBikram(date, time);
+    render();
+    show("bikram-added", bikramAddedSheet({ date, time }));
+  } else if (formId === "video-form") {
     const video = readVideoForm(form);
     if (!video) { $("video-error").hidden = false; return; }
     update((d) => { d.videos.push({ id: newId(), favorite: false, timesUsed: 0, lastUsed: null, ...video }); });
     hide(); render(); toast("Saved to your yoga library 🌙");
-  } else if (form.id === "settings-form") {
+  } else if (formId === "settings-form") {
     update((d) => { Object.assign(d.profile, readSettingsForm(form)); });
     hide(); render(); toast("Saved");
-  } else if (form.id === "place-form") {
+  } else if (formId === "place-form") {
     const value = String(new FormData(form).get("place") ?? "").trim();
     if (value) { update((d) => { d.profile.places.push(value); }); render(); }
   }
@@ -237,6 +291,12 @@ function checkInIfNeeded() {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") { render(); checkInIfNeeded(); }
 });
+
+// While Lumi stays open on Today, check now and then whether a walk break is due.
+setInterval(() => {
+  const busy = sheet || !$("checkin-root").hidden || !$("player-root").hidden;
+  if (tab === "today" && !busy && document.visibilityState === "visible") render();
+}, 5 * 60 * 1000);
 
 // ── Start ────────────────────────────────────────────────────────
 

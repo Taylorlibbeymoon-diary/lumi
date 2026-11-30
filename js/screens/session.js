@@ -42,10 +42,13 @@ export function sessionSheet() {
       <span class="chip">${range(s.minutes)}</span>
     </div>
     ${s.note ? `<p class="muted">${esc(s.note)}</p>` : ""}
+    <button type="button" class="primary tint-bg-${s.type}" data-action="start-player">▶︎ Start step by step</button>
     ${s.blocks.map((b) => `
       <h3 class="block-title">${esc(b.title)}</h3>
       <ul class="plain-list items">${rows(b.items)}</ul>`).join("")}
-    <button type="button" class="primary tint-bg-${s.type}" data-action="session-done">I did it 🌟</button>
+    <div class="sticky-actions">
+      <button type="button" class="soft wide" data-action="session-done">I did it my own way 🌟</button>
+    </div>
     <p class="muted small center">Ending early is always fine. Whatever you did counts.</p>`;
 }
 

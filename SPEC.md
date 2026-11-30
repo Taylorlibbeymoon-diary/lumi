@@ -206,7 +206,7 @@ Build in 10 small phases, testing on your iPhone after each one.
 - **Phase 4: workout player.** List + step-by-step mode, timers, rest countdowns, voice cues (screen kept awake), set logger. "Log something I did".
 - **Phase 5: (was Apple Health; not possible on the web).** Instead: period logging and sleep-hours polish in the check-in.
 - **Phase 6: evening yoga.** YouTube library, evening suggestion, open in YouTube app.
-- **Phase 7: Bikram planner.** Sunday suggestion of 2–3 classes, one-tap accept, calendar file per class, feeds the plan engine.
+- **Phase 7: Bikram planner.** Add a class (9:00 or 11:30) with a one-tap Google Calendar link (done); Sunday suggestion of 2–3 classes (still to do). Booked classes feed the plan engine.
 - **Phase 8: walk breaks.** Gentle in-app walk-break prompts during work hours, 4/day cap, "pause today".
 - **Phase 9: learning and insights.** Preference scores, feel patterns (≥6 occurrences), strength charts, monthly moments.
 - **Phase 10: polish.** Copy review, light/dark, text size, accessibility.
@@ -218,7 +218,7 @@ Build in 10 small phases, testing on your iPhone after each one.
 - [ ] No screen shows streaks, missed days, weight or calories
 - [ ] Voice cues work during a workout with music playing (screen awake)
 - [ ] Exercises respect low back, knees and shoulders/neck, with a gentler swap on every move
-- [ ] Bikram classes can be planned on Sunday and added to Apple Calendar
+- [ ] Bikram classes can be planned on Sunday and added to Google Calendar
 - [ ] Evening yoga suggestion opens a saved video
 - [ ] Walk prompts never exceed 4 a day and can be paused
 - [ ] The app works fully offline

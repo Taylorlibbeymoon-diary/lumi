@@ -10,12 +10,13 @@
                 movesMarkedFine, places, dumbbells, cycleSync, cycleLength,
                 lastPeriodStart, voice },
     checkIns: { "2026-12-02": { energy, mood, sleep, body, minutes, note, sleepHours, cycleDay, skipped } },
-    plans:    { "2026-12-02": { result, response, swappedAway } },
+    plans:    { "2026-12-02": { result, response, swappedAway, yoga: { shown: [ids], styleShift, skipped } } },
     sessions: [ { id, date, type, level, minutes, feel, place, note, template, fromPlan } ],
-    setLogs:  [ { id, date, exerciseId, weight, reps, feel } ],
+    setLogs:  [ { id, sessionId, date, exerciseId, weight, reps, feel } ],
     videos:   [ { id, url, title, minutes, styles, favorite, timesUsed, lastUsed } ],
     bikram:   [ { id, date, time, status } ],
     favorites: [ exercise ids ],
+    walkBreaks: { "2026-12-02": { done, prompts, lastAt, paused } },
   }
 */
 
@@ -57,6 +58,7 @@ function empty() {
     videos: [],
     bikram: [],
     favorites: [],
+    walkBreaks: {},
     lastKeepsake: null,
   };
 }

@@ -9,7 +9,7 @@
   fresh files.
 */
 
-const CACHE = "lumi-v1";
+const CACHE = "lumi-v2";
 
 const APP_FILES = [
   "./",
@@ -28,6 +28,10 @@ const APP_FILES = [
   "js/engine/reason.js",
   "js/engine/progression.js",
   "js/engine/yoga.js",
+  "js/engine/calendar.js",
+  "js/engine/player.js",
+  "js/engine/walks.js",
+  "js/engine/insights.js",
   "js/screens/checkin.js",
   "js/screens/today.js",
   "js/screens/session.js",
@@ -36,6 +40,7 @@ const APP_FILES = [
   "js/screens/insights.js",
   "js/screens/library.js",
   "js/screens/settings.js",
+  "js/screens/player.js",
   "manifest.webmanifest",
   "icons/icon-180.png",
   "icons/icon-192.png",

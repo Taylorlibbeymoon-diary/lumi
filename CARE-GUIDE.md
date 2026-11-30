@@ -34,7 +34,10 @@ Live app: **https://taylorlibbeymoon-diary.github.io/lumi/**
 | `js/engine/plan.js` | Picks today's level and movement, Swap, Gentler, yoga and walk breaks |
 | `js/engine/sessions.js` | Builds each session from templates and keeps moves kind to your joints |
 | `js/engine/progression.js` | When to suggest a heavier dumbbell, more reps, or easing off |
-| `tests/engine.test.js` | Checks that every rule still works |
+| `js/engine/walks.js` | When a "little walk?" card shows (work hours, how often, 4 a day at most) |
+| `js/engine/player.js` | How a workout becomes steps, and what the voice says |
+| `js/engine/insights.js` | The patterns Lumi notices (only after 6 times), monthly moments, and what it learns you like |
+| `tests/` | Checks that every rule still works |
 
 ### The app itself
 
@@ -49,7 +52,7 @@ The easiest way is to ask Claude: "In Lumi, change …". Claude knows to run the
 If you edit a file yourself on GitHub:
 
 1. Make your change and commit it.
-2. Open `sw.js` and change `lumi-v1` to the next number (`lumi-v2`), and in `js/app.js` change `APP_VERSION` to match.
+2. Open `sw.js` and change the version (for example `lumi-v2` to `lumi-v3`), and in `js/app.js` change `APP_VERSION` to match.
 3. Wait a minute or two, then open Lumi on your phone. Close it fully and open it again if you don't see the change yet.
 
 ---
@@ -67,5 +70,6 @@ If you edit a file yourself on GitHub:
 Lumi is a web app (like Moon Diary), so it doesn't need a Mac or an Apple Developer account. The trade-off is that iPhone doesn't let web apps:
 
 - read or write **Apple Health** (sleep hours are an optional tap in the check-in instead)
-- keep **talking with the screen locked** (the workout player will keep the screen awake)
-- send **reminders** when the app is closed (Lumi shows gentle prompts when you open it)
+- keep **talking with the screen locked** (the workout player keeps the screen awake instead)
+- send **reminders** when the app is closed (Lumi shows a gentle "little walk?" card when you open it)
+- add events to your calendar by itself (Bikram classes open Google Calendar ready to save, one tap each)

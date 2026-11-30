@@ -10,7 +10,9 @@ import { LEVEL_LABELS, MOVEMENTS, FEEL_AFTER, yogaLabel } from "../engine/vocab.
 import { NOT_TODAY_OFFER } from "../engine/plan.js";
 import { mainMoves } from "../engine/sessions.js";
 import { pickVideo } from "../engine/yoga.js";
-import { today, planFor, bikramOn } from "../planner.js";
+import { today, planFor, bikramOn, noteYogaShown, walkState, walkPromptActive } from "../planner.js";
+import { WALK_PROMPTS } from "../engine/walks.js";
+import { timeLabel } from "../engine/calendar.js";
 import { esc, range, greetingWord } from "../ui.js";
 
 const LEVEL_TINT = ["sky", "gold", "coral"];
@@ -33,11 +35,13 @@ export function renderToday() {
     const r = plan.result;
     const bikram = bikramOn();
     body = `
+      ${walkPromptActive() ? walkPrompt() : ""}
       ${plan.response === "notToday" ? restCard() : planCard(plan)}
       ${doneCard()}
       ${walkCard(r.walkBreakTarget)}
-      ${yogaCard(r.yogaStyles)}
-      ${bikram && r.main.type !== "bikram" ? `<article class="card row-card"><span class="round-icon tint-bikram">🔥</span><h3>Bikram at ${esc(bikram.time)}</h3></article>` : ""}`;
+      ${yogaCard(plan)}
+      ${bikram ? `<article class="card row-card"><span class="round-icon tint-bikram">🔥</span>
+        <div><h3>Bikram at ${esc(timeLabel(bikram.time))}</h3><p class="muted small">${bikram.status === "went" ? "Done. Lovely work 🌟" : "Hydrate before and after."}</p></div></article>` : ""}`;
   }
 
   return `
@@ -101,30 +105,84 @@ function doneCard() {
       <h3>You moved today ✨</h3>
       <ul class="plain-list">
         ${todays.map((s) => `
-          <li class="done-row">
+          <li><button type="button" class="done-row list-button" data-action="edit-session" data-value="${esc(s.id)}" aria-label="Edit ${esc(MOVEMENTS[s.type]?.label ?? s.type)}">
             <span>${MOVEMENTS[s.type]?.icon ?? "🌿"} ${esc(MOVEMENTS[s.type]?.label ?? s.type)}</span>
-            <span class="muted">${s.minutes} min ${s.feel ? FEEL_AFTER.find((f) => f.key === s.feel)?.emoji ?? "" : ""}</span>
-          </li>`).join("")}
+            <span class="muted">${s.minutes} min ${s.feel ? FEEL_AFTER.find((f) => f.key === s.feel)?.emoji ?? "" : ""} ›</span>
+          </button></li>`).join("")}
       </ul>
     </article>`;
 }
 
-function walkCard(target) {
+function walkPrompt() {
+  const w = walkState();
+  const line = WALK_PROMPTS[(w.prompts + w.done) % WALK_PROMPTS.length];
   return `
-    <article class="card row-card">
-      <span class="round-icon tint-gold">🚶‍♀️</span>
-      <div>
-        ${target > 0
-          ? `<h3>${target} little walk breaks</h3><p class="muted small">A few minutes between sitting stretches. Your body will thank you.</p>`
-          : `<h3>No work today</h3><p class="muted small">Any walk outside is a lovely bonus.</p>`}
+    <article class="card walk-prompt">
+      <h3>🌞 Little walk?</h3>
+      <p>${esc(line)}</p>
+      <div class="button-row two">
+        <button type="button" class="primary tint-bg-walk no-margin" data-action="walk-done">Done ✓</button>
+        <button type="button" class="soft" data-action="walk-not-now">Not now</button>
       </div>
     </article>`;
 }
 
-function yogaCard(styles) {
+/** Celebrates the walks she took. Never shows what's "left". */
+function walkCard(target) {
+  const w = walkState();
+  const suns = "☀️".repeat(Math.min(w.done, 8));
+  let text;
+  if (target <= 0) text = `<h3>No work today</h3><p class="muted small">Any walk outside is a lovely bonus.</p>`;
+  else if (w.paused) text = `<h3>Walk breaks paused today</h3><p class="muted small">No prompts today. Enjoy your focus.</p>`;
+  else if (w.done) text = `<h3>${suns} ${w.done} little walk${w.done === 1 ? "" : "s"} today</h3><p class="muted small">Lovely. Every one counts.</p>`;
+  else text = `<h3>Little walk breaks</h3><p class="muted small">About ${target} short walks between sitting stretches. Lumi will ask softly when you open it.</p>`;
+  return `
+    <article class="card">
+      <div class="row-card">
+        <span class="round-icon tint-gold">🚶‍♀️</span>
+        <div>${text}</div>
+      </div>
+      <div class="button-row two">
+        <button type="button" class="soft" data-action="walk-done">＋ I took one</button>
+        ${target > 0 ? `<button type="button" class="soft" data-action="walk-pause">${w.paused ? "Resume prompts" : "Pause today"}</button>` : ""}
+      </div>
+    </article>`;
+}
+
+/**
+ * Tonight's yoga. With saved videos, Swap moves on to the next best video
+ * she hasn't seen today; without videos, it suggests another style.
+ */
+function currentYoga(plan) {
+  const styles = plan.result.yogaStyles;
+  const y = plan.yoga ?? { shown: [], styleShift: 0 };
   const videos = db().videos;
-  const video = pickVideo(videos, styles);
-  const title = video?.title ?? (styles[0] ? `${yogaLabel(styles[0])} yoga` : "Evening yoga");
+  if (videos.length) {
+    let video;
+    if (!y.styleShift) {
+      video = pickVideo(videos, styles);
+    } else {
+      const fresh = videos.filter((v) => !y.shown.includes(v.id));
+      video = pickVideo(fresh.length ? fresh : videos.filter((v) => v.id !== y.shown.at(-1)), styles) ?? pickVideo(videos, styles);
+    }
+    return { video, style: null };
+  }
+  const style = styles.length ? styles[(y.styleShift ?? 0) % styles.length] : null;
+  return { video: null, style };
+}
+
+function yogaCard(plan) {
+  if (plan.yoga?.skipped) {
+    return `
+      <article class="card row-card">
+        <span class="round-icon tint-sky">🌙</span>
+        <div class="grow"><h3>No yoga tonight</h3><p class="muted small">Rest your mat. Sleep well.</p></div>
+        <button type="button" class="link-button small" data-action="yoga-undo">Undo</button>
+      </article>`;
+  }
+  const { video, style } = currentYoga(plan);
+  if (video) noteYogaShown(video.id);
+  const title = video?.title ?? (style ? `${yogaLabel(style)} yoga` : "Evening yoga");
   return `
     <article class="card">
       <div class="row-card">
@@ -135,8 +193,12 @@ function yogaCard(styles) {
         </div>
       </div>
       ${video
-        ? `<button type="button" class="soft wide" data-action="open-video" data-value="${esc(video.id)}">▶︎ Open in YouTube · ${video.minutes} min</button>`
-        : `<p class="muted small">Save a favorite video in Library and Lumi will suggest one that fits your day.</p>`}
+        ? `<button type="button" class="soft wide spaced" data-action="open-video" data-value="${esc(video.id)}">▶︎ Open in YouTube · ${video.minutes} min</button>`
+        : `<p class="muted small spaced">Save a favorite video in Library and Lumi will suggest one that fits your day.</p>`}
+      <div class="button-row two">
+        <button type="button" class="soft" data-action="yoga-swap">Swap</button>
+        <button type="button" class="soft" data-action="yoga-not-today">Not today</button>
+      </div>
     </article>`;
 }
 
